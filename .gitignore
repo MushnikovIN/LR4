@@ -1,0 +1,17 @@
+```
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Database files
+*.db
+
+# Generated images
+"oscillogram_*.png
+oscillogram_*.png
+
+# Test data directories
+oscillograms_*/
+```
