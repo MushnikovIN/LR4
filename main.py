@@ -10,7 +10,7 @@ dat_file = f"{base_path}.dat"
 db_file = f"{base_path}.db"
 
 print(f"Обработка осциллограммы: {base_path}")
-print("-" * 50)
+print("-" * 51)
 
 # Чтение данных
 reader = ComtradeReader(cfg_file)
