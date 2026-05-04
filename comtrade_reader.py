@@ -1,14 +1,12 @@
 """
-Comtrade Reader and Database Writer Module
+Comtrade Reader Module
 
-This module provides classes for reading COMTRADE oscillogram files (.cfg and .dat)
-and writing the processed data to a SQLite database.
+This module provides a class for reading COMTRADE oscillogram files (.cfg and .dat).
 
 COMTRADE format specification: https://sank6.ru/docs_comtrade_viewer/comtrade.html
 """
 
 import re
-import sqlite3
 from datetime import datetime
 from typing import Dict, List, Any, Optional, Tuple
 from pathlib import Path
@@ -51,9 +49,10 @@ class ComtradeReader:
             - analog_channels: Number of analog channels
             - digital_channels: Number of digital channels
             - channels: List of channel definitions with properties
-            - sample_rate: Sampling rate in Hz
-            - frequency: Power system frequency in Hz
-            - num_samples: Number of samples in the file
+            - frequency: Power system frequency in Hz (e.g., 50)
+            - sample_rate: Sampling rate in Hz (e.g., 4000)
+            - num_rates: Number of sampling rates (nrates)
+            - num_samples: Total number of samples (endsampl)
             - start_time: Start timestamp of the recording
             - end_time: End timestamp of the recording
             - data_format: Data format type (ASCII, BINARY, etc.)
@@ -104,23 +103,29 @@ class ComtradeReader:
                 channel_info = self._parse_channel_line(lines[line_idx].strip())
                 cfg_data['channels'].append(channel_info)
         
-        # Line after channels: Sample rate (e.g., "50" or "4000")
-        sample_rate_idx = channel_start + cfg_data['total_channels']
-        if sample_rate_idx < len(lines):
-            cfg_data['sample_rate'] = float(lines[sample_rate_idx].strip())
-        
-        # Next line: Frequency (e.g., "1" or "50")
-        freq_idx = sample_rate_idx + 1
+        # Line after channels: Frequency (e.g., "50" for 50 Hz power system frequency)
+        freq_idx = channel_start + cfg_data['total_channels']
         if freq_idx < len(lines):
             cfg_data['frequency'] = float(lines[freq_idx].strip())
         
-        # Next line: Number of samples (e.g., " 4000,      8000")
-        samples_idx = freq_idx + 1
+        # Next line: Number of sampling rates (nrates), typically 1
+        nrates_idx = freq_idx + 1
+        if nrates_idx < len(lines):
+            cfg_data['num_rates'] = int(lines[nrates_idx].strip())
+        
+        # Next line: Sampling rate and last sample number (e.g., "4000, 8000")
+        # Format: sssssl, endsampl
+        # sssssl = sampling rate in Hz
+        # endsampl = last sample number for this rate
+        samples_idx = nrates_idx + 1
         if samples_idx < len(lines):
             sample_parts = [p.strip() for p in lines[samples_idx].strip().split(',')]
-            cfg_data['num_samples'] = int(sample_parts[0])
+            cfg_data['sample_rate'] = float(sample_parts[0])
             if len(sample_parts) > 1:
-                cfg_data['first_sample_number'] = int(sample_parts[1])
+                cfg_data['num_samples'] = int(sample_parts[1])
+            else:
+                # If only one value, it's the sample rate
+                cfg_data['num_samples'] = int(sample_parts[0])
         
         # Next line: Start date/time (e.g., "14/03/2022,15:13:20.000000    ")
         start_time_idx = samples_idx + 1
@@ -266,9 +271,9 @@ class ComtradeReader:
         # Column names with units
         column_names = []
         for ch in channels:
-            # Create column name: "name (units)" or just "name" if no units
+            # Create column name: "name__units" (using __ as separator for DB compatibility)
             if ch['units']:
-                col_name = f"{ch['name']} ({ch['units']})"
+                col_name = f"{ch['name']}__{ch['units']}"
             else:
                 col_name = ch['name']
             column_names.append(col_name)
@@ -348,6 +353,7 @@ class ComtradeReader:
                 'num_samples': len(raw_data),
                 'num_channels': num_channels,
                 'sample_rate': cfg_data.get('sample_rate', 0),
+                'frequency': cfg_data.get('frequency', 0),
                 'start_time': cfg_data.get('start_time'),
                 'data_format': cfg_data.get('data_format', 'ASCII')
             }
@@ -379,448 +385,3 @@ class ComtradeReader:
             combined_data.append(combined_row)
         
         return columns, combined_data, dat_data['header']['timestamps_us']
-
-
-class ComtradeDatabaseWriter:
-    """
-    A class for writing COMTRADE data to a SQLite database.
-    
-    This class creates database tables with appropriate column names that include
-    units of measurement, and stores both raw and scaled values.
-    """
-    
-    def __init__(self, db_path: str):
-        """
-        Initialize the database writer.
-        
-        Args:
-            db_path: Path to the SQLite database file
-        """
-        self.db_path = Path(db_path)
-        self.conn: Optional[sqlite3.Connection] = None
-    
-    def connect(self):
-        """Establish connection to the database."""
-        self.conn = sqlite3.connect(self.db_path)
-        self.conn.row_factory = sqlite3.Row
-    
-    def close(self):
-        """Close the database connection."""
-        if self.conn:
-            self.conn.close()
-            self.conn = None
-    
-    def __enter__(self):
-        """Context manager entry."""
-        self.connect()
-        return self
-    
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        """Context manager exit."""
-        self.close()
-    
-    def create_table_for_comtrade(self, table_name: str, reader: ComtradeReader,
-                                   store_raw: bool = True) -> str:
-        """
-        Create a database table for storing COMTRADE data.
-        
-        Column names include units of measurement from the CFG file.
-        
-        Args:
-            table_name: Name of the table to create
-            reader: ComtradeReader instance with loaded data
-            store_raw: Whether to store raw (unscaled) values in separate columns
-            
-        Returns:
-            The CREATE TABLE SQL statement
-        """
-        if reader._cfg_data is None:
-            reader.read_cfg()
-        if reader._dat_data is None:
-            reader.read_dat()
-        
-        cfg_data = reader._cfg_data
-        channels = cfg_data['channels']
-        
-        # Build column definitions
-        columns = []
-        
-        # Standard columns
-        columns.append("id INTEGER PRIMARY KEY AUTOINCREMENT")
-        columns.append("sample_number INTEGER NOT NULL")
-        columns.append("timestamp_us INTEGER NOT NULL")
-        columns.append("timestamp_seconds REAL")
-        
-        # Add status byte column if present
-        if cfg_data.get('flags', '').strip():
-            columns.append("status_byte INTEGER")
-        
-        # Add channel columns with units in column names
-        for ch in channels:
-            # Create safe column name from channel name
-            base_name = ch['name'].replace(':', '_').replace(' ', '_').replace('-', '_')
-            units = ch['units'] if ch['units'] else 'unitless'
-            units_clean = units.replace('/', '_per_').replace('^', '_pow_').replace(' ', '_')
-            
-            # Column name format: channel_name_units
-            col_name = f"{base_name}_{units_clean}"
-            
-            # Scaled value column (primary)
-            columns.append(f'"{col_name}" REAL')
-            
-            # Optionally store raw value
-            if store_raw:
-                columns.append(f'"{col_name}_raw" REAL')
-            
-            # Store multiplier and offset as metadata (could be in separate table)
-        
-        # Metadata columns
-        columns.append("cfg_file TEXT")
-        columns.append("dat_file TEXT")
-        columns.append("created_at TEXT DEFAULT CURRENT_TIMESTAMP")
-        
-        # Create table SQL
-        create_sql = f'CREATE TABLE IF NOT EXISTS "{table_name}" (\n    ' + ',\n    '.join(columns) + '\n)'
-        
-        if self.conn:
-            cursor = self.conn.cursor()
-            cursor.execute(create_sql)
-            self.conn.commit()
-        
-        return create_sql
-    
-    def write_comtrade_data(self, table_name: str, reader: ComtradeReader,
-                            batch_size: int = 1000) -> int:
-        """
-        Write COMTRADE data to the database.
-        
-        Args:
-            table_name: Name of the table to write to
-            reader: ComtradeReader instance with loaded data
-            batch_size: Number of rows to insert in each batch
-            
-        Returns:
-            Number of rows inserted
-        """
-        if reader._cfg_data is None:
-            reader.read_cfg()
-        if reader._dat_data is None:
-            reader.read_dat()
-        
-        if not self.conn:
-            self.connect()
-        
-        cfg_data = reader._cfg_data
-        dat_data = reader._dat_data
-        channels = cfg_data['channels']
-        
-        # Get column names matching the table structure
-        cursor = self.conn.cursor()
-        cursor.execute(f'PRAGMA table_info("{table_name}")')
-        table_columns = {row[1]: row[0] for row in cursor.fetchall()}
-        
-        # Prepare insert statement
-        placeholders = []
-        column_order = []
-        
-        # Standard columns
-        if 'sample_number' in table_columns:
-            column_order.append('sample_number')
-            placeholders.append('?')
-        if 'timestamp_us' in table_columns:
-            column_order.append('timestamp_us')
-            placeholders.append('?')
-        if 'timestamp_seconds' in table_columns:
-            column_order.append('timestamp_seconds')
-            placeholders.append('?')
-        if 'status_byte' in table_columns:
-            column_order.append('status_byte')
-            placeholders.append('?')
-        
-        # Channel columns
-        channel_col_names = []
-        for ch in channels:
-            base_name = ch['name'].replace(':', '_').replace(' ', '_').replace('-', '_')
-            units = ch['units'] if ch['units'] else 'unitless'
-            units_clean = units.replace('/', '_per_').replace('^', '_pow_').replace(' ', '_')
-            col_name = f"{base_name}_{units_clean}"
-            channel_col_names.append((col_name, ch))
-        
-        for col_name, ch in channel_col_names:
-            if col_name in table_columns:
-                column_order.append(col_name)
-                placeholders.append('?')
-            if f"{col_name}_raw" in table_columns:
-                column_order.append(f"{col_name}_raw")
-                placeholders.append('?')
-        
-        # Metadata columns
-        if 'cfg_file' in table_columns:
-            column_order.append('cfg_file')
-            placeholders.append('?')
-        if 'dat_file' in table_columns:
-            column_order.append('dat_file')
-            placeholders.append('?')
-        
-        insert_sql = f'INSERT INTO "{table_name}" ({", ".join(column_order)}) VALUES ({", ".join(placeholders)})'
-        
-        # Prepare data for insertion
-        rows_to_insert = []
-        num_samples = len(dat_data['scaled_data'])
-        has_status = dat_data['header'].get('status_bytes') is not None
-        
-        for i in range(num_samples):
-            row = []
-            
-            # Standard values
-            if 'sample_number' in column_order:
-                row.append(dat_data['header']['sample_numbers'][i])
-            if 'timestamp_us' in column_order:
-                row.append(dat_data['header']['timestamps_us'][i])
-            if 'timestamp_seconds' in column_order:
-                row.append(dat_data['header']['timestamps_us'][i] / 1_000_000.0)
-            if 'status_byte' in column_order:
-                if has_status and i < len(dat_data['header']['status_bytes']):
-                    row.append(dat_data['header']['status_bytes'][i])
-                else:
-                    row.append(None)
-            
-            # Channel values (scaled and raw)
-            for col_name, ch in channel_col_names:
-                if col_name in column_order:
-                    if i < len(dat_data['scaled_data']) and len(dat_data['scaled_data'][i]) > channels.index(ch):
-                        row.append(dat_data['scaled_data'][i][channels.index(ch)])
-                    else:
-                        row.append(None)
-                if f"{col_name}_raw" in column_order:
-                    if i < len(dat_data['data']) and len(dat_data['data'][i]) > channels.index(ch):
-                        row.append(dat_data['data'][i][channels.index(ch)])
-                    else:
-                        row.append(None)
-            
-            # Metadata
-            if 'cfg_file' in column_order:
-                row.append(str(reader.cfg_path))
-            if 'dat_file' in column_order:
-                row.append(str(reader.dat_path))
-            
-            rows_to_insert.append(row)
-            
-            # Batch insert
-            if len(rows_to_insert) >= batch_size:
-                cursor.executemany(insert_sql, rows_to_insert)
-                rows_to_insert = []
-        
-        # Insert remaining rows
-        if rows_to_insert:
-            cursor.executemany(insert_sql, rows_to_insert)
-        
-        self.conn.commit()
-        
-        return num_samples
-    
-    def write_comtrade_metadata(self, table_name: str, reader: ComtradeReader):
-        """
-        Write COMTRADE metadata to a separate metadata table.
-        
-        Args:
-            table_name: Base name for the metadata table (will append _metadata)
-            reader: ComtradeReader instance with loaded data
-        """
-        if reader._cfg_data is None:
-            reader.read_cfg()
-        
-        if not self.conn:
-            self.connect()
-        
-        cfg_data = reader._cfg_data
-        metadata_table = f"{table_name}_metadata"
-        
-        # Create metadata table
-        create_sql = f'''
-        CREATE TABLE IF NOT EXISTS "{metadata_table}" (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            key TEXT NOT NULL,
-            value TEXT,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP
-        )
-        '''
-        
-        cursor = self.conn.cursor()
-        cursor.execute(create_sql)
-        
-        # Insert metadata
-        metadata_items = [
-            ('version', cfg_data.get('version', '')),
-            ('standard_version', cfg_data.get('standard_version', '')),
-            ('total_channels', str(cfg_data.get('total_channels', 0))),
-            ('analog_channels', str(cfg_data.get('analog_channels', 0))),
-            ('digital_channels', str(cfg_data.get('digital_channels', 0))),
-            ('sample_rate', str(cfg_data.get('sample_rate', 0))),
-            ('frequency', str(cfg_data.get('frequency', 0))),
-            ('num_samples', str(cfg_data.get('num_samples', 0))),
-            ('start_time', str(cfg_data.get('start_time', ''))),
-            ('end_time', str(cfg_data.get('end_time', ''))),
-            ('data_format', cfg_data.get('data_format', '')),
-            ('cfg_file', str(reader.cfg_path)),
-            ('dat_file', str(reader.dat_path))
-        ]
-        
-        insert_sql = f'INSERT INTO "{metadata_table}" (key, value) VALUES (?, ?)'
-        cursor.executemany(insert_sql, metadata_items)
-        
-        # Insert channel metadata
-        for ch in cfg_data.get('channels', []):
-            channel_meta = [
-                (f"channel_{ch['index']}_name", ch['name']),
-                (f"channel_{ch['index']}_units", ch['units']),
-                (f"channel_{ch['index']}_multiplier", str(ch['multiplier'])),
-                (f"channel_{ch['index']}_offset", str(ch['offset'])),
-                (f"channel_{ch['index']}_min_val", str(ch['min_val'])),
-                (f"channel_{ch['index']}_max_val", str(ch['max_val'])),
-                (f"channel_{ch['index']}_data_type", ch['data_type'])
-            ]
-            cursor.executemany(insert_sql, channel_meta)
-        
-        self.conn.commit()
-    
-    def get_table_info(self, table_name: str) -> List[Dict[str, Any]]:
-        """
-        Get information about columns in a table.
-        
-        Args:
-            table_name: Name of the table
-            
-        Returns:
-            List of dictionaries with column information
-        """
-        if not self.conn:
-            self.connect()
-        
-        cursor = self.conn.cursor()
-        cursor.execute(f'PRAGMA table_info("{table_name}")')
-        
-        columns = []
-        for row in cursor.fetchall():
-            columns.append({
-                'cid': row[0],
-                'name': row[1],
-                'type': row[2],
-                'notnull': row[3],
-                'default_value': row[4],
-                'pk': row[5]
-            })
-        
-        return columns
-    
-    def query_data(self, table_name: str, limit: int = 100) -> List[Dict[str, Any]]:
-        """
-        Query data from a table.
-        
-        Args:
-            table_name: Name of the table
-            limit: Maximum number of rows to return
-            
-        Returns:
-            List of dictionaries with row data
-        """
-        if not self.conn:
-            self.connect()
-        
-        cursor = self.conn.cursor()
-        cursor.execute(f'SELECT * FROM "{table_name}" LIMIT ?', (limit,))
-        
-        rows = []
-        for row in cursor.fetchall():
-            row_dict = dict(zip([d[0] for d in cursor.description], row))
-            rows.append(row_dict)
-        
-        return rows
-
-
-def main():
-    """Example usage of ComtradeReader and ComtradeDatabaseWriter."""
-    import os
-    
-    # Example file paths
-    cfg_file = "oscillograms_9/TestSignals1.cfg"
-    dat_file = "oscillograms_9/TestSignals1.dat"
-    db_file = "comtrade_data.db"
-    
-    # Check if files exist
-    if not os.path.exists(cfg_file):
-        print(f"CFG file not found: {cfg_file}")
-        return
-    
-    if not os.path.exists(dat_file):
-        print(f"DAT file not found: {dat_file}")
-        return
-    
-    # Create reader and load data
-    print("Reading COMTRADE files...")
-    reader = ComtradeReader(cfg_file, dat_file)
-    
-    # Read CFG file
-    cfg_data = reader.read_cfg()
-    print(f"\n=== CFG Data ===")
-    print(f"Version: {cfg_data.get('version', 'N/A')}")
-    print(f"Total channels: {cfg_data.get('total_channels', 0)}")
-    print(f"Analog channels: {cfg_data.get('analog_channels', 0)}")
-    print(f"Digital channels: {cfg_data.get('digital_channels', 0)}")
-    print(f"Sample rate: {cfg_data.get('sample_rate', 0)} Hz")
-    print(f"Frequency: {cfg_data.get('frequency', 0)} Hz")
-    print(f"Number of samples: {cfg_data.get('num_samples', 0)}")
-    print(f"Start time: {cfg_data.get('start_time', 'N/A')}")
-    print(f"Data format: {cfg_data.get('data_format', 'N/A')}")
-    
-    print(f"\n=== Channels ===")
-    for ch in cfg_data.get('channels', []):
-        print(f"  {ch['index']}: {ch['name']} [{ch['units']}] - "
-              f"multiplier={ch['multiplier']}, offset={ch['offset']}")
-    
-    # Read DAT file
-    dat_data = reader.read_dat()
-    print(f"\n=== DAT Data ===")
-    print(f"Samples loaded: {len(dat_data['scaled_data'])}")
-    print(f"Columns: {dat_data['column_names']}")
-    
-    if dat_data['scaled_data']:
-        print(f"\nFirst sample (scaled values):")
-        for i, val in enumerate(dat_data['scaled_data'][0]):
-            print(f"  {dat_data['column_names'][i]}: {val:.6f}")
-    
-    # Write to database
-    print(f"\n=== Writing to Database ===")
-    table_name = "test_signals_1"
-    
-    with ComtradeDatabaseWriter(db_file) as db_writer:
-        # Create table
-        create_sql = db_writer.create_table_for_comtrade(table_name, reader, store_raw=True)
-        print(f"Table created:\n{create_sql}")
-        
-        # Write data
-        num_rows = db_writer.write_comtrade_data(table_name, reader)
-        print(f"\nInserted {num_rows} rows into '{table_name}'")
-        
-        # Write metadata
-        db_writer.write_comtrade_metadata(table_name, reader)
-        print(f"Metadata written to '{table_name}_metadata'")
-        
-        # Verify data
-        print(f"\n=== Verification ===")
-        table_info = db_writer.get_table_info(table_name)
-        print(f"Table columns:")
-        for col in table_info:
-            print(f"  {col['name']} ({col['type']})")
-        
-        # Query sample data
-        sample_data = db_writer.query_data(table_name, limit=5)
-        print(f"\nFirst 5 rows:")
-        for row in sample_data:
-            print(f"  Sample {row['sample_number']}: ts={row['timestamp_us']} μs")
-    
-    print(f"\nDatabase saved to: {db_file}")
-
-
-if __name__ == "__main__":
-    main()
