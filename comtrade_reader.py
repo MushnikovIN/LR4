@@ -175,7 +175,7 @@ class ComtradeReader:
         column_names = []
         for ch in channels:
             # Create column name: "name__units" (using __ as separator for DB compatibility)
-            if ch['units']:
+            if ch.get('units'):
                 col_name = f"{ch['name']}__{ch['units']}"
             else:
                 col_name = ch['name']
