@@ -149,13 +149,12 @@ class ComtradeReader:
         Read and parse the .dat data file.
         
         Returns:
-            Dictionary containing:
-            - header: Information about each row (sample number, timestamp, status)
-            - data: 2D array of raw values (samples x channels)
-            - scaled_data: 2D array of scaled values using multiplier and offset
+            Dictionary containing only processed data for database insertion:
+            - scaled_data: 2D array of scaled values (samples x channels)
             - column_names: List of column names with units
-            - timestamps: Array of timestamps for each sample
-            - metadata: Reference to CFG data used for scaling
+            - sample_numbers: Array of sample numbers
+            - timestamps_us: Array of timestamps in microseconds
+            - status_bytes: Array of status bytes (if present, else None)
         """
         if self._cfg_data is None:
             self.read_cfg
@@ -165,26 +164,21 @@ class ComtradeReader:
         num_channels = len(channels)
         
         # Initialize data structures
-        raw_data = []
         scaled_data = []
         sample_numbers = []
-        timestamps = []
+        timestamps_us = []
         status_bytes = []
         
         # Column names with units
         column_names = []
         for ch in channels:
-            # Create column name: "name__units" (using __ as separator for DB compatibility)
             if ch.get('units'):
                 col_name = f"{ch['name']}__{ch['units']}"
             else:
                 col_name = ch['name']
             column_names.append(col_name)
         
-        # Add header columns
-        header_columns = ['sample_number', 'timestamp_us']
-        if cfg_data.get('data_format') == 'ASCII' and cfg_data.get('flags', '').strip():
-            header_columns.append('status_byte')
+        has_status = cfg_data.get('data_format') == 'ASCII' and cfg_data.get('flags', '').strip()
         
         with open(self.dat_path, 'r', encoding='utf-8') as f:
             for line in f:
@@ -192,98 +186,62 @@ class ComtradeReader:
                 if not line:
                     continue
                 
-                # Parse CSV values
                 values = [v.strip() for v in line.split(',')]
                 
                 if len(values) < 2:
                     continue
                 
-                # First value: sample number
-                sample_num = int(values[0])
-                sample_numbers.append(sample_num)
+                # Sample number and timestamp
+                sample_numbers.append(int(values[0]))
+                timestamps_us.append(int(values[1]))
                 
-                # Second value: timestamp in microseconds
-                timestamp_us = int(values[1])
-                timestamps.append(timestamp_us)
+                # Check for status byte
+                current_status = None
+                if has_status and len(values) > num_channels + 2:
+                    current_status = int(values[-1])
+                    status_bytes.append(current_status)
                 
-                # Determine where channel data starts
-                # Check if there's a status byte at the end
-                has_status = False
-                if cfg_data.get('flags', '').strip():
-                    # Status byte is typically the last value
-                    if len(values) > num_channels + 2:
-                        has_status = True
-                        status_bytes.append(int(values[-1]))
+                # Extract and scale channel values
+                channel_start = 2
+                channel_end = len(values) - 1 if current_status is not None else len(values)
                 
-                # Extract channel values
-                channel_values_start = 2
-                channel_values_end = len(values) - 1 if has_status else len(values)
-                
-                raw_row = []
                 scaled_row = []
-                
-                for i in range(min(num_channels, channel_values_end - channel_values_start)):
+                for i in range(min(num_channels, channel_end - channel_start)):
                     try:
-                        raw_value = float(values[channel_values_start + i])
-                        raw_row.append(raw_value)
+                        raw_value = float(values[channel_start + i])
+                        ch = channels[i]
                         
                         # Apply scaling only for analog channels
-                        ch = channels[i]
                         if 'multiplier' in ch and 'offset' in ch:
-                            # Analog channel: apply scaling
-                            multiplier = ch['multiplier']
-                            offset = ch['offset']
-                            scaled_value = raw_value * multiplier + offset
+                            scaled_value = raw_value * ch['multiplier'] + ch['offset']
                         else:
-                            # Digital channel: no scaling, use raw value
                             scaled_value = raw_value
+                        
                         scaled_row.append(scaled_value)
                     except (ValueError, IndexError):
-                        raw_row.append(0.0)
                         scaled_row.append(0.0)
                 
-                raw_data.append(raw_row)
                 scaled_data.append(scaled_row)
         
-        dat_data = {
-            'header': {
-                'columns': header_columns + column_names,
-                'sample_numbers': sample_numbers,
-                'timestamps_us': timestamps,
-                'status_bytes': status_bytes if status_bytes else None
-            },
-            'data': raw_data,
+        return {
             'scaled_data': scaled_data,
             'column_names': column_names,
-            'channel_info': channels,
-            'metadata': {
-                'cfg_file': str(self.cfg_path),
-                'dat_file': str(self.dat_path),
-                'num_samples': len(raw_data),
-                'num_channels': num_channels,
-                'sample_rate': cfg_data.get('sample_rate', 0),
-                'frequency': cfg_data.get('frequency', 0),
-                'start_time': cfg_data.get('start_time'),
-                'data_format': cfg_data.get('data_format', 'ASCII')
-            }
+            'sample_numbers': sample_numbers,
+            'timestamps_us': timestamps_us,
+            'status_bytes': status_bytes if status_bytes else None
         }
-        
-        self._dat_data = dat_data
-        return dat_data
     
     def get_scaled_dataframe_data(self) -> Tuple[List[str], List[List[float]], List[int]]:
-        if self._dat_data is None:
-            self.read_dat()
+        dat_data = self.read_dat()
         
-        dat_data = self._dat_data
         columns = ['sample_number', 'timestamp_us'] + dat_data['column_names']
         
         combined_data = []
         for i, row in enumerate(dat_data['scaled_data']):
             combined_row = [
-                dat_data['header']['sample_numbers'][i],
-                dat_data['header']['timestamps_us'][i]
+                dat_data['sample_numbers'][i],
+                dat_data['timestamps_us'][i]
             ] + row
             combined_data.append(combined_row)
         
-        return columns, combined_data, dat_data['header']['timestamps_us']
+        return columns, combined_data, dat_data['timestamps_us']
