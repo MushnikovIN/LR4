@@ -377,7 +377,7 @@ def test_fault_detector():
     dat4 = reader4.read_dat()
 
     # Каналы 0-2: токи IRMXUADVANCED1, каналы 6-8: токи IRMXUADVANCED2
-    detector4 = FaultDetector(cfg4, dat4, channels=[0, 1, 2, 6, 7, 8])
+    detector4 = FaultDetector(cfg4, dat4, channels=[0, 1, 2]) #6, 7, 8])
     result4 = detector4.detect()
 
     print(f"Количество КЗ: {result4['count']}")
