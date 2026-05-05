@@ -241,7 +241,7 @@ class ComtradeReader:
                     except (ValueError, IndexError):
                         raw_row.append(0.0)
                         scaled_row.append(0.0)
-                
+
                 raw_data.append(raw_row)
                 scaled_data.append(scaled_row)
         
@@ -252,7 +252,6 @@ class ComtradeReader:
                 'timestamps_us': timestamps,
                 'status_bytes': status_bytes if status_bytes else None
             },
-            'data': raw_data,
             'scaled_data': scaled_data,
             'column_names': column_names,
             'channel_info': channels,
