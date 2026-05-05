@@ -97,34 +97,31 @@ class ComtradeReader:
         #   index,name,phasing_id,ccitt,units,multiplier,offset,skew,min_val,max_val,primary,secondary,PS
         is_digital = len(parts) < 10
 
-        channel = {
-            'index': int(float(parts[0])) if len(parts) > 0 and parts[0] else 0,
-            'name': parts[1] if len(parts) > 1 else '',
-            'phasing_id': parts[2] if len(parts) > 2 else '',
-            'ccitt': parts[3] if len(parts) > 3 else '',
-            'units': parts[4] if len(parts) > 4 and not is_digital else '',
-            'multiplier': float(parts[5]) if len(parts) > 5 and parts[5] else 1.0,
-            'offset': float(parts[6]) if len(parts) > 6 and parts[6] else 0.0,
-            'skew': float(parts[7]) if len(parts) > 7 and parts[7] else 0.0,
-            'min_val': float(parts[8]) if len(parts) > 8 and parts[8] else 0.0,
-            'max_val': float(parts[9]) if len(parts) > 9 and parts[9] else 0.0,
-            'primary': float(parts[10]) if len(parts) > 10 and parts[10] else 1.0,
-            'secondary': float(parts[11]) if len(parts) > 11 and parts[11] else 1.0,
-            'ps_indicator': parts[12] if len(parts) > 12 else 'S'
-        }
-
         if is_digital:
             # Дискретный канал: nn,id,m
             # где m - нормальное состояние этого канала (0 или 1)
-            # Для дискретных каналов устанавливаем значения по умолчанию
-            channel['multiplier'] = 1.0
-            channel['offset'] = 0.0
-            channel['skew'] = 0.0
-            channel['min_val'] = 0.0
-            channel['max_val'] = 0.0
-            channel['primary'] = 1.0
-            channel['secondary'] = 1.0
-            channel['ps_indicator'] = 'S'
+            channel = {
+                'index': int(float(parts[0])) if len(parts) > 0 and parts[0] else 0,
+                'name': parts[1] if len(parts) > 1 else '',
+                'normal_state': int(float(parts[2])) if len(parts) > 2 and parts[2] else 0
+            }
+        else:
+            # Аналоговый канал со всеми полями
+            channel = {
+                'index': int(float(parts[0])) if len(parts) > 0 and parts[0] else 0,
+                'name': parts[1] if len(parts) > 1 else '',
+                'phasing_id': parts[2] if len(parts) > 2 else '',
+                'ccitt': parts[3] if len(parts) > 3 else '',
+                'units': parts[4] if len(parts) > 4 else '',
+                'multiplier': float(parts[5]) if len(parts) > 5 and parts[5] else 1.0,
+                'offset': float(parts[6]) if len(parts) > 6 and parts[6] else 0.0,
+                'skew': float(parts[7]) if len(parts) > 7 and parts[7] else 0.0,
+                'min_val': float(parts[8]) if len(parts) > 8 and parts[8] else 0.0,
+                'max_val': float(parts[9]) if len(parts) > 9 and parts[9] else 0.0,
+                'primary': float(parts[10]) if len(parts) > 10 and parts[10] else 1.0,
+                'secondary': float(parts[11]) if len(parts) > 11 and parts[11] else 1.0,
+                'ps_indicator': parts[12] if len(parts) > 12 else 'S'
+            }
         
         return channel
     
@@ -230,10 +227,16 @@ class ComtradeReader:
                         raw_value = float(values[channel_values_start + i])
                         raw_row.append(raw_value)
                         
-                        # Apply scaling: scaled_value = raw_value * multiplier + offset
-                        multiplier = channels[i]['multiplier']
-                        offset = channels[i]['offset']
-                        scaled_value = raw_value * multiplier + offset
+                        # Apply scaling only for analog channels
+                        ch = channels[i]
+                        if 'multiplier' in ch and 'offset' in ch:
+                            # Analog channel: apply scaling
+                            multiplier = ch['multiplier']
+                            offset = ch['offset']
+                            scaled_value = raw_value * multiplier + offset
+                        else:
+                            # Digital channel: no scaling, use raw value
+                            scaled_value = raw_value
                         scaled_row.append(scaled_value)
                     except (ValueError, IndexError):
                         raw_row.append(0.0)
