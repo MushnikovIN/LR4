@@ -307,7 +307,7 @@ class FaultDetector:
             'fault_times': merged_faults
         }
 
-
+'''
 def test_fault_detector():
     """Тестирование FaultDetector на тестовых осциллограммах."""
     from comtrade_reader import ComtradeReader
@@ -414,3 +414,4 @@ def test_fault_detector():
 
 if __name__ == '__main__':
     test_fault_detector()
+'''

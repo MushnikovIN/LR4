@@ -1,6 +1,6 @@
 from comtrade_reader import ComtradeReader
 from comtrade_db_writer import ComtradeDatabaseWriter
-
+from fault_detector import FaultDetector
 
 # Путь к осциллограмме (без расширения) - задаётся в коде
 base_path = "oscillograms_9/TestSignals1"
@@ -47,4 +47,29 @@ print("Метаданные записаны в таблицу 'comtrade_metadat
 
 db_writer.close()
 
-print("\nГотово!")
+print("=" * 60)
+print("Тестирование FaultDetector")
+print("=" * 60)
+
+# TestSignals1: Трехфазное КЗ в 1000000 мкс, длится до конца
+print("\n--- TestSignals1 ---")
+reader1 = ComtradeReader('oscillograms_9/TestSignals1.cfg')
+#cfg1 = reader1.read_cfg
+#dat1 = reader1.read_dat()
+
+cfg1 = cfg_data
+dat1 = dat_data
+
+detector1 = FaultDetector(cfg1, dat1, channels=[0, 1, 2])  # Первые три канала - токовые
+result1 = detector1.detect()
+
+print(f"Количество КЗ: {result1['count']}")
+print(f"Normal RMS: {result1['normal_current_rms']:.3f} кА")
+print(f"Fault RMS: {result1['fault_current_rms']:.3f} кА")
+if result1['fault_times']:
+    for ft in result1['fault_times']:
+        print(f"  Каналы {ft['channels']}: начало={ft['start_time_us']} мкс, конец={ft['end_time_us']} мкс")
+else:
+    print("Времена начала КЗ: [] мкс")
+    print("Времена конца КЗ: [] мкс")
+print("Ожидалось: КЗ в 1000000 мкс, длится до конца, steady≈0.598 кА, fault≈2.405 кА")
