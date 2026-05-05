@@ -16,7 +16,8 @@ print("-" * 51)
 reader = ComtradeReader(cfg_file)
 
 print("Чтение CFG файла...")
-cfg_data = reader.read_cfg()
+cfg_data = reader.read_cfg
+print(cfg_data)
 print(f"Частота сети: {cfg_data.get('frequency')} Гц")
 print(f"Частота дискретизации: {cfg_data.get('sample_rate')} Гц")
 print(f"Количество выборок: {cfg_data.get('num_samples')}")

@@ -18,7 +18,8 @@ class ComtradeReader:
         
         self._cfg_data: Optional[Dict[str, Any]] = None
         self._dat_data: Optional[Dict[str, Any]] = None
-    
+
+    @property
     def read_cfg(self) -> Dict[str, Any]:
         with open(self.cfg_path, 'r', encoding='utf-8') as f:
             lines = f.readlines()
@@ -160,7 +161,7 @@ class ComtradeReader:
             - metadata: Reference to CFG data used for scaling
         """
         if self._cfg_data is None:
-            self.read_cfg()
+            self.read_cfg
         
         cfg_data = self._cfg_data
         channels = cfg_data['channels']
