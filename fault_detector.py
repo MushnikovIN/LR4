@@ -108,7 +108,10 @@ class FaultDetector:
         # Вычисляем RMS для каждого периода во всей осциллограмме
         rms_per_period = []
         for i in range(0, self.num_samples - window_size, window_size):
-            values = self._get_channel_values(channel_idx, i, i + window_size)
+            values = []
+            for j in range(i, i + window_size):
+                if channel_idx < len(self.scaled_data[j]):
+                    values.append(self.scaled_data[j][channel_idx])
             if len(values) == window_size:
                 rms = self._calculate_rms(values)
                 rms_per_period.append((i, rms))
@@ -170,7 +173,10 @@ class FaultDetector:
         
         # Вычисляем среднее RMS за установившийся период
         steady_end_sample = rms_per_period[best_start][0] + best_count * window_size
-        values = self._get_channel_values(channel_idx, rms_per_period[best_start][0], steady_end_sample)
+        values = []
+        for j in range(rms_per_period[best_start][0], steady_end_sample):
+            if channel_idx < len(self.scaled_data[j]):
+                values.append(self.scaled_data[j][channel_idx])
         steady_rms = self._calculate_rms(values) if values else best_rms
         
         return steady_rms, steady_end_sample

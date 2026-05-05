@@ -1,10 +1,1 @@
-```
-# Compiled Python files
-*.pyc
-__pycache__/
-
-# Environment files
-.env
-.env.local
-*.env.*
-```
+Nothing should be ignored in this case, as only a Python source file (`fault_detector.py`) was modified and there are no build artifacts, dependencies, or temporary files in the changes.
