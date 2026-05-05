@@ -91,12 +91,14 @@ class ComtradeReader:
     def _parse_channel_line(self, line: str) -> Dict[str, Any]:
         parts = [p.strip() for p in line.split(',')]
 
+        # Определяем тип канала по количеству полей
+        # Цифровой канал: index,name,phasing_id,ccitt,initial_state (5 полей)
+        # Аналоговый канал COMTRADE 1999: 
+        #   index,name,phasing_id,ccitt,units,multiplier,offset,min_val,max_val,norm,line_num,data_type[,status] (12-13 полей)
+        # Аналоговый канал COMTRADE 2013 с полем skew:
+        #   index,name,phasing_id,ccitt,units,multiplier,offset,skew,min_val,max_val,primary,secondary,PS[,status] (13-14 полей)
         is_digital = len(parts) < 10
 
-        # Формат COMTRADE с полем skew (время сдвига в мкс):
-        # index,name,phasing_id,ccitt,units,multiplier,offset,min_val,max_val,skew,norm,line_num,data_type[,status]
-        # Всего 13 полей для аналогового канала без status или 14 со status
-        
         channel = {
             'index': int(float(parts[0])) if len(parts) > 0 and parts[0] else 0,
             'name': parts[1] if len(parts) > 1 else '',
@@ -105,23 +107,73 @@ class ComtradeReader:
             'units': parts[4] if len(parts) > 4 else '',
             'multiplier': float(parts[5]) if len(parts) > 5 and parts[5] else 1.0,
             'offset': float(parts[6]) if len(parts) > 6 and parts[6] else 0.0,
-            'min_val': float(parts[7]) if len(parts) > 7 and parts[7] else 0.0,
-            'max_val': float(parts[8]) if len(parts) > 8 and parts[8] else 0.0,
             'skew': 0.0,
+            'min_val': 0.0,
+            'max_val': 0.0,
+            'primary': 1.0,
+            'secondary': 1.0,
+            'ps_indicator': 'S',
             'norm': 1.0,
             'line_num': 1,
             'data_type': 'S',
             'status': ''
         }
-        
+
         if not is_digital:
-            # Аналоговый канал с полем skew (13 полей без status или 14 со status)
-            # min_val=parts[7], max_val=parts[8], skew=parts[9], norm=parts[10], line_num=parts[11], data_type=parts[12]
-            channel['skew'] = float(parts[9]) if len(parts) > 9 and parts[9] else 0.0
-            channel['norm'] = float(parts[10]) if len(parts) > 10 and parts[10] else 1.0
-            channel['line_num'] = int(float(parts[11])) if len(parts) > 11 and parts[11] else 1
-            channel['data_type'] = parts[12] if len(parts) > 12 else 'S'
-            channel['status'] = parts[13] if len(parts) > 13 else ''
+            # Определяем формат по последнему полю и структуре
+            # COMTRADE 2013: последнее поле - PS (P или S), предпоследнее - secondary (число)
+            # COMTRADE 1999: последнее поле - data_type (S/I/F/D) или status
+            
+            if len(parts) >= 14:
+                # COMTRADE 2013 с полем skew и status
+                # index,name,phasing_id,ccitt,units,multiplier,offset,skew,min_val,max_val,primary,secondary,PS,status
+                channel['skew'] = float(parts[7]) if len(parts) > 7 and parts[7] else 0.0
+                channel['min_val'] = float(parts[8]) if len(parts) > 8 and parts[8] else 0.0
+                channel['max_val'] = float(parts[9]) if len(parts) > 9 and parts[9] else 0.0
+                channel['primary'] = float(parts[10]) if len(parts) > 10 and parts[10] else 1.0
+                channel['secondary'] = float(parts[11]) if len(parts) > 11 and parts[11] else 1.0
+                channel['ps_indicator'] = parts[12] if len(parts) > 12 else 'S'
+                channel['status'] = parts[13] if len(parts) > 13 else ''
+            elif len(parts) == 13:
+                # Проверяем, COMTRADE 2013 или 1999
+                # В COMTRADE 2013 parts[12] = PS (P или S), parts[11] = secondary (число)
+                # В COMTRADE 1999 parts[12] = status или data_type
+                last_field = parts[12].upper() if len(parts) > 12 else ''
+                is_ps_format = last_field in ['P', 'S']
+                
+                # Дополнительно проверяем parts[11] - в COMTRADE 2013 это число (secondary)
+                try:
+                    secondary_val = float(parts[11]) if len(parts) > 11 else None
+                    is_secondary_number = secondary_val is not None
+                except ValueError:
+                    is_secondary_number = False
+                
+                if is_ps_format and is_secondary_number:
+                    # COMTRADE 2013 с полем skew без status
+                    # index,name,phasing_id,ccitt,units,multiplier,offset,skew,min_val,max_val,primary,secondary,PS
+                    channel['skew'] = float(parts[7]) if len(parts) > 7 and parts[7] else 0.0
+                    channel['min_val'] = float(parts[8]) if len(parts) > 8 and parts[8] else 0.0
+                    channel['max_val'] = float(parts[9]) if len(parts) > 9 and parts[9] else 0.0
+                    channel['primary'] = float(parts[10]) if len(parts) > 10 and parts[10] else 1.0
+                    channel['secondary'] = float(parts[11]) if len(parts) > 11 and parts[11] else 1.0
+                    channel['ps_indicator'] = parts[12]
+                else:
+                    # COMTRADE 1999 с status
+                    # index,name,phasing_id,ccitt,units,multiplier,offset,min_val,max_val,norm,line_num,data_type,status
+                    channel['min_val'] = float(parts[7]) if len(parts) > 7 and parts[7] else 0.0
+                    channel['max_val'] = float(parts[8]) if len(parts) > 8 and parts[8] else 0.0
+                    channel['norm'] = float(parts[9]) if len(parts) > 9 and parts[9] else 1.0
+                    channel['line_num'] = int(float(parts[10])) if len(parts) > 10 and parts[10] else 1
+                    channel['data_type'] = parts[11] if len(parts) > 11 else 'S'
+                    channel['status'] = parts[12] if len(parts) > 12 else ''
+            elif len(parts) == 12:
+                # COMTRADE 1999 без status:
+                # index,name,phasing_id,ccitt,units,multiplier,offset,min_val,max_val,norm,line_num,data_type
+                channel['min_val'] = float(parts[7]) if len(parts) > 7 and parts[7] else 0.0
+                channel['max_val'] = float(parts[8]) if len(parts) > 8 and parts[8] else 0.0
+                channel['norm'] = float(parts[9]) if len(parts) > 9 and parts[9] else 1.0
+                channel['line_num'] = int(float(parts[10])) if len(parts) > 10 and parts[10] else 1
+                channel['data_type'] = parts[11] if len(parts) > 11 else 'S'
         
         channel['is_analog'] = channel['data_type'].upper() in ['S', 'I', 'F'] or (
             'A' in channel.get('phasing_id', '') and channel['data_type'].upper() != 'D'
