@@ -91,10 +91,12 @@ class ComtradeReader:
     def _parse_channel_line(self, line: str) -> Dict[str, Any]:
         parts = [p.strip() for p in line.split(',')]
 
-        print(parts)
-
         is_digital = len(parts) < 10
 
+        # Формат COMTRADE с полем skew (время сдвига в мкс):
+        # index,name,phasing_id,ccitt,units,multiplier,offset,min_val,max_val,skew,norm,line_num,data_type[,status]
+        # Всего 13 полей для аналогового канала без status или 14 со status
+        
         channel = {
             'index': int(float(parts[0])) if len(parts) > 0 and parts[0] else 0,
             'name': parts[1] if len(parts) > 1 else '',
@@ -105,11 +107,21 @@ class ComtradeReader:
             'offset': float(parts[6]) if len(parts) > 6 and parts[6] else 0.0,
             'min_val': float(parts[7]) if len(parts) > 7 and parts[7] else 0.0,
             'max_val': float(parts[8]) if len(parts) > 8 and parts[8] else 0.0,
-            'norm': float(parts[9]) if len(parts) > 9 and parts[9] else 1.0,
-            'line_num': int(float(parts[10])) if len(parts) > 10 and parts[10] else 1,
-            'data_type': parts[11] if len(parts) > 11 else ('D' if is_digital else 'S'),
-            'status': parts[12] if len(parts) > 12 else ''
+            'skew': 0.0,
+            'norm': 1.0,
+            'line_num': 1,
+            'data_type': 'S',
+            'status': ''
         }
+        
+        if not is_digital:
+            # Аналоговый канал с полем skew (13 полей без status или 14 со status)
+            # min_val=parts[7], max_val=parts[8], skew=parts[9], norm=parts[10], line_num=parts[11], data_type=parts[12]
+            channel['skew'] = float(parts[9]) if len(parts) > 9 and parts[9] else 0.0
+            channel['norm'] = float(parts[10]) if len(parts) > 10 and parts[10] else 1.0
+            channel['line_num'] = int(float(parts[11])) if len(parts) > 11 and parts[11] else 1
+            channel['data_type'] = parts[12] if len(parts) > 12 else 'S'
+            channel['status'] = parts[13] if len(parts) > 13 else ''
         
         channel['is_analog'] = channel['data_type'].upper() in ['S', 'I', 'F'] or (
             'A' in channel.get('phasing_id', '') and channel['data_type'].upper() != 'D'
