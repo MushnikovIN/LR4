@@ -135,6 +135,7 @@ class FaultDetector:
         """
         Обнаружение КЗ в одном канале.
         Сканирует всю осциллограмму, вычисляя RMS по периодам.
+        Игнорирует неполные периоды в конце осциллограммы.
         """
         if steady_rms == 0:
             return []
@@ -144,11 +145,21 @@ class FaultDetector:
         in_fault = False
         fault_start_sample = None
 
-        # Проходим по периодам
+        # Проходим по периодам, но останавливаемся заранее, чтобы избежать неполных периодов
+        # Требуем минимум half_period_samples для корректного вычисления RMS
+        half_period_samples = self.period_samples // 2
+        max_i = self.num_samples - half_period_samples
+        
         i = 0
-        while i < self.num_samples:
+        while i < max_i:
             # Вычисляем RMS для текущего периода
             vals = self._get_channel_slice(channel_idx, i, i + self.period_samples)
+            
+            # Если период неполный (меньше половины), пропускаем его
+            if len(vals) < half_period_samples:
+                i += self.period_samples
+                continue
+                
             if not vals:
                 i += self.period_samples
                 continue
