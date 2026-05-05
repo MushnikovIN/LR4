@@ -12,7 +12,7 @@ class ComtradeDatabaseWriter:
         self.db_path = Path(db_path)
         if self.db_path.exists():
             self.db_path.unlink()
-        self.conn: Optional[sqlite3.Connection] = None
+        self.conn = None
     
     def connect(self) -> sqlite3.Connection:
         if self.conn is None:
