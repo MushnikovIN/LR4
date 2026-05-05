@@ -141,7 +141,7 @@ class OscillogramPloter:
                     threshold = 1.2 * normal_current_rms
                     ax.axhline(y=threshold, color=colors['threshold'], 
                               linestyle='--', linewidth=2, 
-                              label=f'Threshold={threshold:.3f}')
+                              label=f'Сurrent setting={threshold:.3f}')
                 
                 # Линия fault_current_rms
                 if fault_current_rms is not None:
@@ -172,11 +172,12 @@ class OscillogramPloter:
         
         plt.tight_layout()
         plt.savefig(save_path, dpi=150, bbox_inches='tight')
+        plt.show()
         plt.close(fig)
         
-        print(f"Осциллограмма сохранена в: {save_path}")
+        print(f"\nОсциллограмма сохранена в: {save_path}")
 
-
+'''
 def test_oscillogram_ploter():
     """Тестирование OscillogramPloter на тестовых осциллограммах."""
     from comtrade_reader import ComtradeReader
@@ -234,3 +235,4 @@ def test_oscillogram_ploter():
 
 if __name__ == '__main__':
     test_oscillogram_ploter()
+'''

@@ -1,9 +1,11 @@
 from comtrade_reader import ComtradeReader
 from comtrade_db_writer import ComtradeDatabaseWriter
 from fault_detector import FaultDetector
+from oscillogram_ploter import OscillogramPloter
 
 # Путь к осциллограмме (без расширения) - задаётся в коде
-base_path = "oscillograms_9/TestSignals1"
+test_name = "TestSignals5"
+base_path = "oscillograms_9/" + test_name
 
 cfg_file = f"{base_path}.cfg"
 dat_file = f"{base_path}.dat"
@@ -15,9 +17,9 @@ print("-" * 51)
 # Чтение данных
 reader = ComtradeReader(cfg_file)
 
-print("Чтение CFG файла...")
+print("Чтение cfg файла...")
 cfg_data = reader.read_cfg
-print(cfg_data)
+#print(cfg_data)
 print(f"Частота сети: {cfg_data.get('frequency')} Гц")
 print(f"Частота дискретизации: {cfg_data.get('sample_rate')} Гц")
 print(f"Количество выборок: {cfg_data.get('num_samples')}")
@@ -43,33 +45,23 @@ rows_written = db_writer.write_comtrade_data(table_name, dat_data, cfg_data)
 print(f"Записано строк в БД: {rows_written}")
 
 db_writer.write_comtrade_metadata('comtrade_metadata', cfg_data, dat_data.get('metadata', {}))
-print("Метаданные записаны в таблицу 'comtrade_metadata'")
+print("Информация об осциллограммах записана в таблицу 'comtrade_metadata'")
 
 db_writer.close()
 
-print("=" * 60)
-print("Тестирование FaultDetector")
-print("=" * 60)
+print("\nОпределение количества и времени возникновения КЗ...")
 
-# TestSignals1: Трехфазное КЗ в 1000000 мкс, длится до конца
-print("\n--- TestSignals1 ---")
-reader1 = ComtradeReader('oscillograms_9/TestSignals1.cfg')
-#cfg1 = reader1.read_cfg
-#dat1 = reader1.read_dat()
+detector = FaultDetector(cfg_data, dat_data, channels=[0, 1, 2])  # Первые три канала - токовые
+fault_data = detector.detect()
 
-cfg1 = cfg_data
-dat1 = dat_data
+print(f"Количество КЗ: {fault_data['count']}")
+print(f"Действующее значение тока в нормальном режиме: {fault_data['normal_current_rms']:.3f} кА")
+if fault_data['fault_times']:
+    print(f"Действующее значение тока КЗ: {fault_data['fault_current_rms']:.3f} кА")
+    for ft in fault_data['fault_times']:
+        print(f"  Каналы {ft['channels']}: начало = {ft['start_time_us']} мкс, конец = {ft['end_time_us']} мкс")
 
-detector1 = FaultDetector(cfg1, dat1, channels=[0, 1, 2])  # Первые три канала - токовые
-result1 = detector1.detect()
+#print(fault_data)
 
-print(f"Количество КЗ: {result1['count']}")
-print(f"Normal RMS: {result1['normal_current_rms']:.3f} кА")
-print(f"Fault RMS: {result1['fault_current_rms']:.3f} кА")
-if result1['fault_times']:
-    for ft in result1['fault_times']:
-        print(f"  Каналы {ft['channels']}: начало={ft['start_time_us']} мкс, конец={ft['end_time_us']} мкс")
-else:
-    print("Времена начала КЗ: [] мкс")
-    print("Времена конца КЗ: [] мкс")
-print("Ожидалось: КЗ в 1000000 мкс, длится до конца, steady≈0.598 кА, fault≈2.405 кА")
+ploter = OscillogramPloter(cfg_data, dat_data, fault_data)
+ploter.plot(f'oscillograms_png/{test_name}.png')
