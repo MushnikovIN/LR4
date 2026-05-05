@@ -212,15 +212,8 @@ class FaultDetector:
 
         # 2. Детектирование КЗ в каждом канале
         for ch in self.channels:
-            # Используем локальное установившееся значение канала для порога,
-            # так как в разных фазах могут быть небольшие перекосы, но ТЗ говорит про "1.2 от первого установившегося"
-            # Обычно подразумевается номинал системы. Используем global_steady_rms для единого порога,
-            # если разница между фазами невелика, или local, если каналы независимы.
-            # Для надежности возьмем среднее (global), чтобы избежать ложных срабатываний при перекосе.
+            # Используем глобальное установившееся значение для порога
             threshold = global_steady_rms * self.fault_threshold_factor
-
-            # Но если в канале свой явный установившийся режим сильно меньше общего, лучше использовать его?
-            # В ТЗ: "превысит 1.2 от первого установившегося". Будем использовать глобальное среднее как базу системы.
 
             channel_faults = self._detect_faults_in_channel(ch, global_steady_rms)
 
@@ -265,10 +258,6 @@ class FaultDetector:
 
                 if time_diff <= period_us:
                     # Расширяем группу, обновляя конец времени до самого позднего
-                    if curr['end_time_us'] > prev['end_time_us']:
-                         # Нужно обновить конец у всех в группе или просто хранить агрегированный
-                         # Для простоты обновим последний добавленный и будем помнить макс конец
-                         pass
                     current_group.append(curr)
                 else:
                     # Формируем событие из группы
@@ -307,6 +296,7 @@ class FaultDetector:
             'fault_times': merged_faults
         }
 
+
 def test_fault_detector():
     """Тестирование FaultDetector на тестовых осциллограммах."""
     from comtrade_reader import ComtradeReader
@@ -324,12 +314,16 @@ def test_fault_detector():
     detector1 = FaultDetector(cfg1, dat1, channels=[0, 1, 2])  # Первые три канала - токовые
     result1 = detector1.detect()
 
-    print(f"Количество КЗ: {result1['fault_count']}")
-    print(f"Steady RMS: {result1['steady_rms']:.3f} кА")
-    print(f"Fault RMS: {result1['fault_rms']:.3f} кА")
-    print(f"Времена начала КЗ: {result1['fault_starts']} мкс")
-    print(f"Времена конца КЗ: {result1['fault_ends']} мкс")
-    print(f"Ожидалось: КЗ в 1000000 мкс, длится до конца, steady=0.598 кА, fault=2.405 кА")
+    print(f"Количество КЗ: {result1['count']}")
+    print(f"Normal RMS: {result1['normal_current_rms']:.3f} кА")
+    print(f"Fault RMS: {result1['fault_current_rms']:.3f} кА")
+    if result1['fault_times']:
+        for ft in result1['fault_times']:
+            print(f"  Каналы {ft['channels']}: начало={ft['start_time_us']} мкс, конец={ft['end_time_us']} мкс")
+    else:
+        print("Времена начала КЗ: [] мкс")
+        print("Времена конца КЗ: [] мкс")
+    print("Ожидалось: КЗ в 1000000 мкс, длится до конца, steady≈0.598 кА, fault≈2.405 кА")
 
     # TestSignals2: КЗ не возникает
     print("\n--- TestSignals2 ---")
@@ -340,12 +334,13 @@ def test_fault_detector():
     detector2 = FaultDetector(cfg2, dat2, channels=[0, 1, 2])
     result2 = detector2.detect()
 
-    print(f"Количество КЗ: {result2['fault_count']}")
-    print(f"Steady RMS: {result2['steady_rms']:.3f} кА")
-    print(f"Fault RMS: {result2['fault_rms']:.3f} кА")
-    print(f"Времена начала КЗ: {result2['fault_starts']} мкс")
-    print(f"Времена конца КЗ: {result2['fault_ends']} мкс")
-    print(f"Ожидалось: КЗ нет, steady=0.598 кА")
+    print(f"Количество КЗ: {result2['count']}")
+    print(f"Normal RMS: {result2['normal_current_rms']:.3f} кА")
+    print(f"Fault RMS: {result2['fault_current_rms']:.3f} кА")
+    if result2['fault_times']:
+        for ft in result2['fault_times']:
+            print(f"  Каналы {ft['channels']}: начало={ft['start_time_us']} мкс, конец={ft['end_time_us']} мкс")
+    print("Ожидалось: КЗ нет, steady≈0.598 кА")
 
     # TestSignals3: КЗ только в фазе А
     print("\n--- TestSignals3 ---")
@@ -356,12 +351,33 @@ def test_fault_detector():
     detector3 = FaultDetector(cfg3, dat3, channels=[0, 1, 2])
     result3 = detector3.detect()
 
-    print(f"Количество КЗ: {result3['fault_count']}")
-    print(f"Steady RMS: {result3['steady_rms']:.3f} А")
-    print(f"Fault RMS: {result3['fault_rms']:.3f} А")
-    print(f"Времена начала КЗ: {result3['fault_starts']} мкс")
-    print(f"Времена конца КЗ: {result3['fault_ends']} мкс")
-    print(f"Ожидалось: КЗ в фазе А")
+    print(f"Количество КЗ: {result3['count']}")
+    print(f"Normal RMS: {result3['normal_current_rms']:.3f} А")
+    print(f"Fault RMS: {result3['fault_current_rms']:.3f} А")
+    if result3['fault_times']:
+        for ft in result3['fault_times']:
+            print(f"  Каналы {ft['channels']}: начало={ft['start_time_us']} мкс, конец={ft['end_time_us']} мкс")
+    print("Ожидалось: КЗ в фазе А")
+
+    # TestSignals4: Двухстороннее питание с КЗ
+    print("\n--- TestSignals4 ---")
+    reader4 = ComtradeReader('oscillograms_9/TestSignals4.cfg')
+    cfg4 = reader4.read_cfg
+    dat4 = reader4.read_dat()
+
+    # Каналы 0-2: токи IRMXUADVANCED1, каналы 6-8: токи IRMXUADVANCED2
+    detector4 = FaultDetector(cfg4, dat4, channels=[0, 1, 2, 6, 7, 8])
+    result4 = detector4.detect()
+
+    print(f"Количество КЗ: {result4['count']}")
+    print(f"Normal RMS: {result4['normal_current_rms']:.3f} А")
+    print(f"Fault RMS: {result4['fault_current_rms']:.3f} А")
+    if result4['fault_times']:
+        for ft in result4['fault_times']:
+            print(f"  Каналы {ft['channels']}: начало={ft['start_time_us']} мкс, конец={ft['end_time_us']} мкс")
+    else:
+        print("КЗ не обнаружено")
+    print("Ожидалось: КЗ начинается ~500000 мкс, длится до конца")
 
     # TestSignals5: КЗ в 500000 мкс, устраняется в 644500 мкс, затем снова
     print("\n--- TestSignals5 ---")
@@ -372,12 +388,13 @@ def test_fault_detector():
     detector5 = FaultDetector(cfg5, dat5, channels=[0, 1, 2])  # Первые три канала
     result5 = detector5.detect()
 
-    print(f"Количество КЗ: {result5['fault_count']}")
-    print(f"Steady RMS: {result5['steady_rms']:.3f} А")
-    print(f"Fault RMS: {result5['fault_rms']:.3f} А")
-    print(f"Времена начала КЗ: {result5['fault_starts']} мкс")
-    print(f"Времена конца КЗ: {result5['fault_ends']} мкс")
-    print(f"Ожидалось: КЗ в 500000 мкс, конец в 644500 мкс, затем снова")
+    print(f"Количество КЗ: {result5['count']}")
+    print(f"Normal RMS: {result5['normal_current_rms']:.3f} А")
+    print(f"Fault RMS: {result5['fault_current_rms']:.3f} А")
+    if result5['fault_times']:
+        for ft in result5['fault_times']:
+            print(f"  Каналы {ft['channels']}: начало={ft['start_time_us']} мкс, конец={ft['end_time_us']} мкс")
+    print("Ожидалось: КЗ в 500000 мкс, конец в 644500 мкс, затем снова")
 
     print("\n" + "=" * 60)
     print("Тестирование завершено")
