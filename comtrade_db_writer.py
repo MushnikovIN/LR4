@@ -186,29 +186,3 @@ class ComtradeDatabaseWriter:
         conn.commit()
         
         return cursor.lastrowid
-    
-    def get_table_info(self, table_name: str) -> List[Dict[str, Any]]:
-        conn = self.connect()
-        cursor = conn.cursor()
-        
-        cursor.execute(f'PRAGMA table_info("{table_name}")')
-        columns = cursor.fetchall()
-        
-        result = []
-        for col in columns:
-            result.append({
-                'cid': col[0],
-                'name': col[1],
-                'type': col[2],
-                'notnull': col[3],
-                'default_value': col[4],
-                'pk': col[5]
-            })
-        
-        return result
-    
-    def drop_table(self, table_name: str):
-        conn = self.connect()
-        cursor = conn.cursor()
-        cursor.execute(f'DROP TABLE IF EXISTS "{table_name}"')
-        conn.commit()
