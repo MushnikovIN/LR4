@@ -92,7 +92,7 @@ class ComtradeReader:
         parts = [p.strip() for p in line.split(',')]
 
         # Определяем тип канала по количеству полей
-        # Цифровой канал: index,name,phasing_id,ccitt,initial_state (5 полей)
+        # Дискретный канал: nn,id,m (3 поля) где m - нормальное состояние (0 или 1)
         # Аналоговый канал: 13 полей
         #   index,name,phasing_id,ccitt,units,multiplier,offset,skew,min_val,max_val,primary,secondary,PS
         is_digital = len(parts) < 10
@@ -102,27 +102,29 @@ class ComtradeReader:
             'name': parts[1] if len(parts) > 1 else '',
             'phasing_id': parts[2] if len(parts) > 2 else '',
             'ccitt': parts[3] if len(parts) > 3 else '',
-            'units': parts[4] if len(parts) > 4 else '',
+            'units': parts[4] if len(parts) > 4 and not is_digital else '',
             'multiplier': float(parts[5]) if len(parts) > 5 and parts[5] else 1.0,
             'offset': float(parts[6]) if len(parts) > 6 and parts[6] else 0.0,
-            'skew': 0.0,
-            'min_val': 0.0,
-            'max_val': 0.0,
-            'primary': 1.0,
-            'secondary': 1.0,
-            'ps_indicator': 'S'
+            'skew': float(parts[7]) if len(parts) > 7 and parts[7] else 0.0,
+            'min_val': float(parts[8]) if len(parts) > 8 and parts[8] else 0.0,
+            'max_val': float(parts[9]) if len(parts) > 9 and parts[9] else 0.0,
+            'primary': float(parts[10]) if len(parts) > 10 and parts[10] else 1.0,
+            'secondary': float(parts[11]) if len(parts) > 11 and parts[11] else 1.0,
+            'ps_indicator': parts[12] if len(parts) > 12 else 'S'
         }
 
-        if not is_digital:
-            # Аналоговый канал с 13 полями:
-            # index,name,phasing_id,ccitt,units,multiplier,offset,skew,min_val,max_val,primary,secondary,PS
-            if len(parts) >= 13:
-                channel['skew'] = float(parts[7]) if len(parts) > 7 and parts[7] else 0.0
-                channel['min_val'] = float(parts[8]) if len(parts) > 8 and parts[8] else 0.0
-                channel['max_val'] = float(parts[9]) if len(parts) > 9 and parts[9] else 0.0
-                channel['primary'] = float(parts[10]) if len(parts) > 10 and parts[10] else 1.0
-                channel['secondary'] = float(parts[11]) if len(parts) > 11 and parts[11] else 1.0
-                channel['ps_indicator'] = parts[12] if len(parts) > 12 else 'S'
+        if is_digital:
+            # Дискретный канал: nn,id,m
+            # где m - нормальное состояние этого канала (0 или 1)
+            # Для дискретных каналов устанавливаем значения по умолчанию
+            channel['multiplier'] = 1.0
+            channel['offset'] = 0.0
+            channel['skew'] = 0.0
+            channel['min_val'] = 0.0
+            channel['max_val'] = 0.0
+            channel['primary'] = 1.0
+            channel['secondary'] = 1.0
+            channel['ps_indicator'] = 'S'
         
         return channel
     
