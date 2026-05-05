@@ -37,21 +37,8 @@ class ComtradeReader:
         channel_line = lines[1].strip()
         channel_parts = [p.strip() for p in channel_line.split(',')]
         cfg_data['total_channels'] = int(channel_parts[0])
-        
-        analog_count = 0
-        digital_count = 0
-        for part in channel_parts[1:]:
-            match = re.match(r'(\d+)([AD])', part)
-            if match:
-                count = int(match.group(1))
-                channel_type = match.group(2)
-                if channel_type == 'A':
-                    analog_count = count
-                elif channel_type == 'D':
-                    digital_count = count
-        
-        cfg_data['analog_channels'] = analog_count
-        cfg_data['digital_channels'] = digital_count
+        cfg_data['analog_channels'] = int(channel_parts[1][:-1])
+        cfg_data['digital_channels'] = int(channel_parts[2][:-1])
         
         # Lines 3 to N+2: Channel definitions
         channel_start = 2
