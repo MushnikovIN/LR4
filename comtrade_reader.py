@@ -270,20 +270,3 @@ class ComtradeReader:
         
         self._dat_data = dat_data
         return dat_data
-    
-    def get_scaled_dataframe_data(self) -> Tuple[List[str], List[List[float]], List[int]]:
-        if self._dat_data is None:
-            self.read_dat()
-        
-        dat_data = self._dat_data
-        columns = ['sample_number', 'timestamp_us'] + dat_data['column_names']
-        
-        combined_data = []
-        for i, row in enumerate(dat_data['scaled_data']):
-            combined_row = [
-                dat_data['header']['sample_numbers'][i],
-                dat_data['header']['timestamps_us'][i]
-            ] + row
-            combined_data.append(combined_row)
-        
-        return columns, combined_data, dat_data['header']['timestamps_us']

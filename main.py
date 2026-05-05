@@ -31,7 +31,7 @@ dat_data = reader.read_dat()
 print(f"Прочитано строк данных: {len(dat_data.get('scaled_data', []))}")
 print(f"Каналы: {dat_data.get('column_names')}")
 
-#print(dat_data)
+print(dat_data)
 
 # Запись в БД
 print("\nЗапись данных в базу данных...")
