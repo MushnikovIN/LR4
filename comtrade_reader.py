@@ -103,9 +103,11 @@ class ComtradeReader:
     
     def _parse_channel_line(self, line: str) -> Dict[str, Any]:
         parts = [p.strip() for p in line.split(',')]
-        
-        is_digital = len(parts) < 10 or (len(parts) >= 5 and not any(c.isdigit() for c in parts[4] if parts[4]))
-        
+
+        print(parts)
+
+        is_digital = len(parts) < 10
+
         channel = {
             'index': int(float(parts[0])) if len(parts) > 0 and parts[0] else 0,
             'name': parts[1] if len(parts) > 1 else '',
