@@ -1,9 +1,6 @@
-"""
-Comtrade Database Writer Module
-"""
 
 import sqlite3
-from typing import Dict, List, Any, Optional
+from typing import Dict, Any
 from pathlib import Path
 
 

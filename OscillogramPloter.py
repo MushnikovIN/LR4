@@ -58,12 +58,7 @@ class OscillogramPloter:
         return f'Channel {channel_idx}'
     
     def plot(self, output_path: str = 'oscillograms_png') -> None:
-        """
-        Отрисовка осциллограммы и сохранение в файл.
-        
-        Args:
-            output_path: Путь к папке для сохранения PNG файлов или полный путь к файлу
-        """
+
         if not self.scaled_data:
             print("Нет данных для отрисовки")
             return

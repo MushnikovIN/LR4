@@ -25,22 +25,21 @@ class ComtradeReader:
             lines = f.readlines()
         
         cfg_data = {'channels': []}
-        
-        # Line 1: Version info
+
+        # Line 1: Версия
         version_line = lines[0].strip()
         parts = [p.strip() for p in version_line.split(',')]
         cfg_data['version'] = parts[0] if parts else ''
         if len(parts) >= 3:
             cfg_data['standard_version'] = parts[2]
-        
-        # Line 2: Channel counts
+
+        # Line 2: Количество каналов
         channel_line = lines[1].strip()
         channel_parts = [p.strip() for p in channel_line.split(',')]
         cfg_data['total_channels'] = int(channel_parts[0])
         cfg_data['analog_channels'] = int(channel_parts[1][:-1])
         cfg_data['digital_channels'] = int(channel_parts[2][:-1])
-        
-        # Lines 3 to N+2: Channel definitions
+
         channel_start = 2
         for i in range(cfg_data['total_channels']):
             line_idx = channel_start + i
@@ -48,42 +47,32 @@ class ComtradeReader:
                 channel_info = self._parse_channel_line(lines[line_idx].strip())
                 cfg_data['channels'].append(channel_info)
         
-        # Frequency
-        freq_idx = channel_start + cfg_data['total_channels']
-        if freq_idx < len(lines):
-            cfg_data['frequency'] = float(lines[freq_idx].strip())
+        # частота
+        idx = channel_start + cfg_data['total_channels']
+        cfg_data['frequency'] = float(lines[idx].strip())
+
+        idx += 1
+        cfg_data['num_rates'] = int(lines[idx].strip())
         
-        # Number of sampling rates
-        nrates_idx = freq_idx + 1
-        if nrates_idx < len(lines):
-            cfg_data['num_rates'] = int(lines[nrates_idx].strip())
+        # частота дискретизации и номер последнего измерения
+        idx += 1
+        sample_parts = [p.strip() for p in lines[idx].strip().split(',')]
+        cfg_data['sample_rate'] = float(sample_parts[0])
+        cfg_data['num_samples'] = int(sample_parts[1]) if len(sample_parts) > 1 else int(sample_parts[0])
         
-        # Sampling rate and last sample number
-        samples_idx = nrates_idx + 1
-        if samples_idx < len(lines):
-            sample_parts = [p.strip() for p in lines[samples_idx].strip().split(',')]
-            cfg_data['sample_rate'] = float(sample_parts[0])
-            cfg_data['num_samples'] = int(sample_parts[1]) if len(sample_parts) > 1 else int(sample_parts[0])
+        # время начала измений
+        idx += 1
+        cfg_data['start_time'] = self._parse_datetime(lines[idx].strip())
         
-        # Start time
-        start_time_idx = samples_idx + 1
-        if start_time_idx < len(lines):
-            cfg_data['start_time'] = self._parse_datetime(lines[start_time_idx].strip())
-        
-        # End time
-        end_time_idx = start_time_idx + 1
-        if end_time_idx < len(lines):
-            cfg_data['end_time'] = self._parse_datetime(lines[end_time_idx].strip())
-        
-        # Data format
-        format_idx = end_time_idx + 1
-        if format_idx < len(lines):
-            cfg_data['data_format'] = lines[format_idx].strip().upper()
-        
-        # Flags
-        flags_idx = format_idx + 1
-        if flags_idx < len(lines):
-            cfg_data['flags'] = lines[flags_idx].strip()
+        # время конца измерений
+        idx += 1
+        cfg_data['end_time'] = self._parse_datetime(lines[idx].strip())
+
+        idx += 1
+        cfg_data['data_format'] = lines[idx].strip().upper()
+
+        idx += 1
+        cfg_data['flags'] = lines[idx].strip()
         
         self._cfg_data = cfg_data
         return cfg_data
@@ -145,18 +134,6 @@ class ComtradeReader:
         return None
     
     def read_dat(self) -> Dict[str, Any]:
-        """
-        Read and parse the .dat data file.
-        
-        Returns:
-            Dictionary containing:
-            - header: Information about each row (sample number, timestamp, status)
-            - data: 2D array of raw values (samples x channels)
-            - scaled_data: 2D array of scaled values using multiplier and offset
-            - column_names: List of column names with units
-            - timestamps: Array of timestamps for each sample
-            - metadata: Reference to CFG data used for scaling
-        """
         if self._cfg_data is None:
             self.read_cfg
         
@@ -164,17 +141,17 @@ class ComtradeReader:
         channels = cfg_data['channels']
         num_channels = len(channels)
         
-        # Initialize data structures
+
         raw_data = []
         scaled_data = []
         sample_numbers = []
         timestamps = []
         status_bytes = []
         
-        # Column names with units
+
         column_names = []
         for ch in channels:
-            # Create column name: "name__units" (using __ as separator for DB compatibility)
+
             if ch.get('units'):
                 col_name = f"{ch['name']}__{ch['units']}"
             else:
@@ -192,30 +169,28 @@ class ComtradeReader:
                 if not line:
                     continue
                 
-                # Parse CSV values
+
                 values = [v.strip() for v in line.split(',')]
                 
                 if len(values) < 2:
                     continue
                 
-                # First value: sample number
+
                 sample_num = int(values[0])
                 sample_numbers.append(sample_num)
                 
-                # Second value: timestamp in microseconds
+
                 timestamp_us = int(values[1])
                 timestamps.append(timestamp_us)
                 
-                # Determine where channel data starts
-                # Check if there's a status byte at the end
+
                 has_status = False
                 if cfg_data.get('flags', '').strip():
-                    # Status byte is typically the last value
+
                     if len(values) > num_channels + 2:
                         has_status = True
                         status_bytes.append(int(values[-1]))
-                
-                # Extract channel values
+
                 channel_values_start = 2
                 channel_values_end = len(values) - 1 if has_status else len(values)
                 
@@ -226,16 +201,14 @@ class ComtradeReader:
                     try:
                         raw_value = float(values[channel_values_start + i])
                         raw_row.append(raw_value)
-                        
-                        # Apply scaling only for analog channels
+
                         ch = channels[i]
                         if 'multiplier' in ch and 'offset' in ch:
-                            # Analog channel: apply scaling
                             multiplier = ch['multiplier']
                             offset = ch['offset']
                             scaled_value = raw_value * multiplier + offset
                         else:
-                            # Digital channel: no scaling, use raw value
+
                             scaled_value = raw_value
                         scaled_row.append(scaled_value)
                     except (ValueError, IndexError):

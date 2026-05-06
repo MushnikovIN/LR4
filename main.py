@@ -1,10 +1,10 @@
-from comtrade_reader import ComtradeReader
-from comtrade_db_writer import ComtradeDatabaseWriter
-from fault_detector import FaultDetector
-from oscillogram_ploter import OscillogramPloter
+from ComtradeReader import ComtradeReader
+from ComtradeDatabaseWriter import ComtradeDatabaseWriter
+from FaultDetector import FaultDetector
+from OscillogramPloter import OscillogramPloter
 
-# Путь к осциллограмме (без расширения) - задаётся в коде
-test_name = "TestSignals5"
+# Путь к осциллограмме
+test_name = "TestSignals1"
 base_path = "oscillograms_9/" + test_name
 
 cfg_file = f"{base_path}.cfg"

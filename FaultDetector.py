@@ -8,27 +8,8 @@ import math
 
 
 class FaultDetector:
-    """
-    Класс для поиска времени начала и конца короткого замыкания в осциллограмме.
-
-    Принимает cfg_data и dat_data из ComtradeReader, а также массив номеров каналов,
-    в которых нужно искать КЗ.
-
-    Определяет время возникновения КЗ как момент, когда действующее значение тока
-    превысит 1.2 от первого установившегося значения.
-    Установившимся считается действующее значение, которое повторяется больше 5 периодов
-    промышленной частоты (проверка на стабильность: отклонение <= 5%).
-    """
 
     def __init__(self, cfg_data: Dict[str, Any], dat_data: Dict[str, Any], channels: List[int]):
-        """
-        Инициализация детектора КЗ.
-
-        Args:
-            cfg_data: Словарь с данными из .cfg файла (частота, sample_rate и т.д.)
-            dat_data: Словарь с данными из .dat файла (scaled_data, timestamps_us и т.д.)
-            channels: Список номеров каналов (0-based индексы), в которых нужно искать КЗ
-        """
         self.cfg_data = cfg_data
         self.dat_data = dat_data
         self.channels = channels
@@ -71,18 +52,6 @@ class FaultDetector:
         return [self.scaled_data[i][channel_idx] for i in range(start, end)]
 
     def _find_steady_state_rms(self, channel_idx: int) -> Tuple[float, int]:
-        """
-        Поиск установившегося значения RMS для конкретного канала.
-
-        Алгоритм:
-        1. Проходим по осциллограмме окнами размером в 5 периодов.
-        2. Внутри окна проверяем, что RMS каждого отдельного периода отличается
-           от среднего по окну не более чем на 5%.
-        3. Первое окно, удовлетворяющее условию, считается установившимся режимом.
-
-        Returns:
-            (steady_rms_value, index_end_of_steady_state)
-        """
         window_size = self.period_samples * self.steady_periods_count
 
         if self.num_samples < window_size:
@@ -132,11 +101,6 @@ class FaultDetector:
         return self._calculate_rms(values), window_size
 
     def _detect_faults_in_channel(self, channel_idx: int, steady_rms: float) -> List[Tuple[int, int]]:
-        """
-        Обнаружение КЗ в одном канале.
-        Сканирует всю осциллограмму, вычисляя RMS по периодам.
-        Игнорирует неполные периоды в конце осциллограммы.
-        """
         if steady_rms == 0:
             return []
 
